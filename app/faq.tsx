@@ -1,7 +1,4 @@
 import React, { useState } from "react";
-import { ChevronDownIcon, ChevronUpIcon } from "@heroicons/react/20/solid";
-import { MagnifyingGlassIcon } from "@heroicons/react/20/solid";
-
 const faqData = [
   {
     question: "What is SecureShards?",
@@ -40,7 +37,8 @@ const faqData = [
   },
   {
     question: "What types of file formats are supported for shards?",
-    answer: "SecureShards supports text, image, and PDF file formats for shards. Shards can be downloaded as text files (.txt), image files (.png), or PDF files (.pdf) for easy digital or printable storage.",
+    answer:
+      "SecureShards supports text, image, and PDF file formats for shards. Shards can be downloaded as text files (.txt), image files (.png), or PDF files (.pdf) for easy digital or printable storage.",
   },
   {
     question: "Can I share shard files with others?",
@@ -49,7 +47,8 @@ const faqData = [
   },
   {
     question: "What happens if I lose a shard file?",
-    answer: "If you lose a shard file, you may still be able to recover the original secret if you have enough remaining shards, depending on the threshold set during the creation of the shards.",
+    answer:
+      "If you lose a shard file, you may still be able to recover the original secret if you have enough remaining shards, depending on the threshold set during the creation of the shards.",
   },
   {
     question: "What happens if I forget or lose the password?",
@@ -69,67 +68,36 @@ const faqData = [
 ];
 
 export default function FAQTab() {
-  const [openQuestions, setOpenQuestions] = useState<number[]>([]);
-  const [searchQuery, setSearchQuery] = useState("");
-  const [isFAQExpanded, setIsFAQExpanded] = useState(false);
-
-  const toggleQuestion = (index: number) => {
-    setOpenQuestions((prevOpenQuestions) => (prevOpenQuestions.includes(index) ? prevOpenQuestions.filter((i) => i !== index) : [...prevOpenQuestions, index]));
-  };
-
-  const filteredFAQs = faqData.filter((faq) => {
-    const searchTerm = searchQuery.toLowerCase();
-    return (
-      faq.question.toLowerCase().includes(searchTerm) ||
-      faq.answer.toLowerCase().includes(searchTerm)
-    );
-  });
-
+  const [query, setQuery] = useState("");
+  const results = faqData.filter(({ question, answer }) =>
+    (question + " " + answer).toLowerCase().includes(query.toLowerCase()),
+  );
   return (
-    <div className="flex flex-col items-center justify-center w-full mt-3 mb-3">
-      <div className="bg-dark shadow-lg rounded-lg p-8 w-full">
-        <div 
-          className="flex justify-between items-center cursor-pointer"
-          onClick={() => setIsFAQExpanded(!isFAQExpanded)}
-        >
-          <h2 className="text-2xl font-bold">Frequently Asked Questions</h2>
-          {isFAQExpanded ? 
-            <ChevronUpIcon className="h-6 w-6 text-blue-400" /> : 
-            <ChevronDownIcon className="h-6 w-6 text-blue-400" />
-          }
-        </div>
-        
-        <div className={`transition-all duration-300 ease-in-out overflow-hidden ${isFAQExpanded ? "max-h-[5000px] opacity-100" : "max-h-0 opacity-0"}`}>
-          <div className="relative mb-6 mt-6">
-            <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-              <MagnifyingGlassIcon className="h-5 w-5 text-gray-400" />
-            </div>
-            <input
-              type="text"
-              placeholder="Search FAQ..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-10 pr-4 py-2 bg-gray-800/50 border border-gray-700 rounded-lg focus:outline-none focus:border-blue-500 text-gray-200 placeholder-gray-400"
-            />
-          </div>
-
-          {filteredFAQs.length === 0 ? (
-            <p className="text-center text-gray-400">No matching questions found</p>
-          ) : (
-            filteredFAQs.map((faq, index) => (
-              <div key={index} className={`faq-item bg-dark-light p-4 mb-4 rounded-xl hover:bg-opacity-50 transition-all duration-300 ${openQuestions.includes(index) ? "open" : ""}`}>
-                <div className="flex justify-between items-center cursor-pointer" onClick={() => toggleQuestion(index)}>
-                  <p className="font-semibold text-lg">{faq.question}</p>
-                  {openQuestions.includes(index) ? <ChevronUpIcon className="h-5 w-5 text-blue-400" /> : <ChevronDownIcon className="h-5 w-5 text-blue-400" />}
-                </div>
-                <div className={`transition-all duration-300 ease-in-out overflow-hidden ${openQuestions.includes(index) ? "max-h-[500px] opacity-100" : "max-h-0 opacity-0"}`}>
-                  <p className="mt-3 text-gray-300 leading-relaxed">{faq.answer}</p>
-                </div>
-              </div>
-            ))
-          )}
-        </div>
+    <dialog id="faq" aria-labelledby="questions">
+      <div className="row">
+        <h2 id="questions">How it works</h2>
+        <form method="dialog">
+          <button className="link">Close</button>
+        </form>
       </div>
-    </div>
+      <p>
+        With a 2 of 3 setup, you can lose one shard. Any two different shards and your password bring the
+        secret back.
+      </p>
+      <input
+        type="search"
+        aria-label="Search questions"
+        placeholder="Search questions"
+        value={query}
+        onChange={(event) => setQuery(event.target.value)}
+      />
+      {results.length === 0 && <p>No matching questions found.</p>}
+      {results.map(({ question, answer }) => (
+        <details key={question}>
+          <summary>{question}</summary>
+          <p>{answer}</p>
+        </details>
+      ))}
+    </dialog>
   );
 }

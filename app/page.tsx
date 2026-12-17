@@ -1,69 +1,46 @@
 "use client";
-import React, { useState } from "react";
+import { useState } from "react";
 import GenerateTab from "./GenerateTab";
 import RecoverTab from "./RecoverTab";
 import FAQ from "./faq";
 
 export default function Home() {
-  const [activeTab, setActiveTab] = useState<"generate" | "recover">("generate");
-
+  const [recover, setRecover] = useState(false);
   return (
-    <main className="flex min-h-screen flex-col items-center wrapper">
-      <div className="flex items-center mb-8">
-        <img src="/secureshards.png" width="40" className="mr-4" alt="SecureShards Logo" />
-        <h1 className="text-4xl font-bold">SecureShards</h1>
-      </div>
-
-      <div className="flex w-full mb-8 p-1 bg-gray-700/50 backdrop-blur-lg rounded-xl">
-        <button 
-          onClick={() => setActiveTab("generate")} 
-          className={`w-full px-6 py-3 rounded-lg text-white font-medium transition-all duration-300 ${
-            activeTab === "generate" 
-              ? "bg-gradient-to-r from-blue-600 to-blue-700 shadow-lg" 
-              : "hover:bg-gray-700/50"
-          }`}
-        >
-          Create Shards
-        </button>
-        <button 
-          onClick={() => setActiveTab("recover")} 
-          className={`w-full px-6 py-3 rounded-lg text-white font-medium transition-all duration-300 ${
-            activeTab === "recover" 
-              ? "bg-gradient-to-r from-blue-600 to-blue-700 shadow-lg" 
-              : "hover:bg-gray-700/50"
-          }`}
-        >
-          Recover Secret
-        </button>
-      </div>
-
-      {activeTab === "generate" && <GenerateTab />}
-      {activeTab === "recover" && <RecoverTab />}
-
-      <FAQ />
-
-      <footer className="w-full text-center py-3 text-gray-400 mb-10">
-        <p className="text-sm">
-          Made with <span className="text-red-500">❤</span> by{" "}
-          <a
-            href="https://sv3n.me"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-blue-400 hover:text-blue-300 transition-colors duration-200"
-          >
-            sv3n.me
+    <main>
+      <svg className="engraving" viewBox="0 0 720 960" preserveAspectRatio="none" aria-hidden="true">
+        {Array.from({ length: 82 }, (_, i) => (
+          <path
+            key={i}
+            d={`M${260 + i * 12} -60 C${1040 - i * 4} 240 ${-400 + i * 9} 630 ${120 + i * 11} 1020`}
+          />
+        ))}
+      </svg>
+      <header>
+        <div className="brand">SecureShards</div>
+        <nav>
+          <button onClick={() => document.querySelector("dialog")?.showModal()}>How it works</button>
+          <a href="https://github.com/sv3nnie/secureshards" target="_blank" rel="noopener noreferrer">
+            GitHub
           </a>
-          {" • "}
-          <a
-            href="https://github.com/sv3nnie/secureshards"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-blue-400 hover:text-blue-300 transition-colors duration-200"
-          >
-            Source Code
-          </a>
-        </p>
+        </nav>
+      </header>
+      <h1 className="modes">
+        <button aria-pressed={!recover} onClick={() => setRecover(false)}>
+          Split
+        </button>
+        <button aria-pressed={recover} onClick={() => setRecover(true)}>
+          Recover
+        </button>
+      </h1>
+      {recover ? <RecoverTab /> : <GenerateTab />}
+      <footer>
+        <p>Encryption and recovery happen in your browser.</p>
+        <a href="https://sv3n.me" target="_blank" rel="noopener noreferrer">
+          sv3n.me
+        </a>
       </footer>
+      <FAQ />
     </main>
   );
 }

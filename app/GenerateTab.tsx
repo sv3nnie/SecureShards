@@ -1,16 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { splitString } from "./helpers/secureshards";
-import {
-  ArrowPathIcon,
-  ChevronDownIcon,
-  ChevronUpIcon,
-  DocumentDuplicateIcon,
-  DocumentTextIcon,
-  EyeIcon,
-  EyeSlashIcon,
-  InformationCircleIcon,
-  QrCodeIcon
-} from "@heroicons/react/20/solid";
+import { EyeIcon, EyeSlashIcon } from "@heroicons/react/24/outline";
+import ShardPrint from "./ShardPrint";
 import JSZip from "jszip";
 import QRCode from "qrcode";
 import { jsPDF } from "jspdf";
@@ -18,7 +9,6 @@ import { jsPDF } from "jspdf";
 type PresetKey = "starter" | "balanced" | "paranoid" | "custom";
 
 const presetOptions: {
-  description: string;
   key: PresetKey;
   required: number;
   title: string;
@@ -29,62 +19,25 @@ const presetOptions: {
     title: "Starter",
     required: 2,
     total: 3,
-    description: "Simple setup for first-time backups."
   },
   {
     key: "balanced",
     title: "Balanced",
     required: 3,
     total: 5,
-    description: "Recommended for most personal secrets."
   },
   {
     key: "paranoid",
     title: "Paranoid",
     required: 5,
     total: 7,
-    description: "Higher resilience with stricter recovery."
   },
   {
     key: "custom",
     title: "Custom",
     required: 1,
     total: 1,
-    description: "Tune the exact numbers yourself."
-  }
-];
-
-const words = [
-  "correct",
-  "horse",
-  "battery",
-  "staple",
-  "apple",
-  "banana",
-  "cherry",
-  "dolphin",
-  "elephant",
-  "falcon",
-  "giraffe",
-  "hedgehog",
-  "iguana",
-  "jaguar",
-  "kangaroo",
-  "leopard",
-  "monkey",
-  "narwhal",
-  "octopus",
-  "penguin",
-  "quokka",
-  "rabbit",
-  "snake",
-  "tiger",
-  "unicorn",
-  "vulture",
-  "walrus",
-  "xenon",
-  "yak",
-  "zebra"
+  },
 ];
 
 const fallbackRecoveryUrl = "https://secureshards.sv3n.me";
@@ -113,28 +66,19 @@ export default function GenerateTab() {
   const [showPassword, setShowPassword] = useState(false);
   const [exportFormats, setExportFormats] = useState(new Set<string>(["TXT"]));
   const [selectedPreset, setSelectedPreset] = useState<PresetKey>("starter");
-  const [showExplainer, setShowExplainer] = useState(false);
-  const [showConfigHelper, setShowConfigHelper] = useState(false);
+
   const [passwordStrength, setPasswordStrength] = useState(0);
   const [passwordFeedback, setPasswordFeedback] = useState("Use a long, unique passphrase.");
-  const [currentStep, setCurrentStep] = useState(1);
+  const [exportingStep, setExportingStep] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
   const [fieldErrors, setFieldErrors] = useState({
     password: false,
-    secret: false
+    secret: false,
   });
   const [safetyChecklist, setSafetyChecklist] = useState({
     distributedShards: false,
-    passwordStoredSeparately: false
+    passwordStoredSeparately: false,
   });
-
-  useEffect(() => {
-    const hasVisitedBefore = localStorage.getItem("hasVisitedBefore");
-    if (!hasVisitedBefore) {
-      setShowExplainer(true);
-      localStorage.setItem("hasVisitedBefore", "true");
-    }
-  }, []);
 
   useEffect(() => {
     if (!password) {
@@ -169,25 +113,17 @@ export default function GenerateTab() {
     };
   }, [password]);
 
-  const canLoseShards = useMemo(
-    () => Math.max(0, totalShards - requiredShards),
-    [requiredShards, totalShards]
-  );
+  const canLoseShards = totalShards - requiredShards;
 
   const recoverySummary = useMemo(() => {
     if (requiredShards === totalShards) {
-      return "You must keep every shard. Losing one shard blocks recovery.";
+      return "Losing even one prevents recovery.";
     }
-    if (requiredShards === 1) {
-      return "Any single shard plus password can recover your secret.";
-    }
-    return `You can lose ${canLoseShards} shard${canLoseShards === 1 ? "" : "s"} and still recover.`;
+
+    return `You can lose ${canLoseShards}\u00a0shard${canLoseShards === 1 ? "" : "s"}.`;
   }, [canLoseShards, requiredShards, totalShards]);
 
-  const allSafetyChecksDone = useMemo(
-    () => Object.values(safetyChecklist).every(Boolean),
-    [safetyChecklist]
-  );
+  const allSafetyChecksDone = useMemo(() => Object.values(safetyChecklist).every(Boolean), [safetyChecklist]);
 
   const getPasswordStrengthColor = () => {
     const colors = ["bg-red-500", "bg-orange-500", "bg-yellow-500", "bg-green-400", "bg-green-500"];
@@ -237,41 +173,45 @@ export default function GenerateTab() {
   const toggleSafetyChecklistItem = (key: keyof typeof safetyChecklist) => {
     setSafetyChecklist((previous) => ({
       ...previous,
-      [key]: !previous[key]
+      [key]: !previous[key],
     }));
   };
 
   const nextStep = () => {
-    if (currentStep === 1) {
-      setFieldErrors({
-        password: !password,
-        secret: !secret
-      });
+    setFieldErrors({
+      password: !password,
+      secret: !secret,
+    });
 
-      if (!secret.trim() || !password.trim()) {
-        setErrorMessage("Add both your secret and password before continuing.");
-        return;
-      }
+    // Each character must fit in the legacy shard format’s field.
+    if (Array.from(secret).some((character) => character.charCodeAt(0) >= 211)) {
+      setErrorMessage(
+        "This shard format cannot preserve some characters in your secret. Use plain ASCII text.",
+      );
+      return;
     }
-
-    if (currentStep < 3) {
-      setCurrentStep(currentStep + 1);
-      setErrorMessage("");
+    if (!secret.trim() || !password.trim()) {
+      setErrorMessage("Add both your secret and password before continuing.");
+      return;
     }
+    setExportingStep(true);
+    document.querySelector(".modes")?.scrollIntoView({ block: "nearest" });
+    setErrorMessage("");
   };
 
   const prevStep = () => {
-    if (currentStep > 1) {
-      setCurrentStep(currentStep - 1);
-      setErrorMessage("");
-    }
+    setExportingStep(false);
+    document.querySelector(".modes")?.scrollIntoView({ block: "nearest" });
+    setShards([]);
+    setSuccessMessage("");
+    setErrorMessage("");
   };
 
   const createRecoveryPackReadme = (
     fileLabel: string,
     selectedFormats: string[],
     timestamp: number,
-    recoveryEntryUrl: string
+    recoveryEntryUrl: string,
   ) => {
     const createdAt = new Date(timestamp).toISOString();
 
@@ -296,7 +236,7 @@ export default function GenerateTab() {
       "- Keep shards in separate locations.",
       "- Never store your password in the same place as all shards.",
       "- If your password is lost, recovery is impossible.",
-      ""
+      "",
     ].join("\n");
   };
 
@@ -339,7 +279,7 @@ export default function GenerateTab() {
 
       zip.file(
         "Recovery-Pack-README.txt",
-        createRecoveryPackReadme(fileLabel, selectedFormats, timestamp, recoveryEntryUrl)
+        createRecoveryPackReadme(fileLabel, selectedFormats, timestamp, recoveryEntryUrl),
       );
 
       for (const format of exportFormats) {
@@ -356,9 +296,9 @@ export default function GenerateTab() {
             shards.map((shard, index) =>
               QRCode.toDataURL(shard).then((url: string) => ({
                 index,
-                url
-              }))
-            )
+                url,
+              })),
+            ),
           );
 
           qrCodes.forEach(({ url, index }) => {
@@ -372,9 +312,9 @@ export default function GenerateTab() {
             shards.map((shard, index) =>
               createShardPdfBlob(shard, index + 1, shards.length, recoveryEntryUrl).then((pdfBlob) => ({
                 index,
-                pdfBlob
-              }))
-            )
+                pdfBlob,
+              })),
+            ),
           );
 
           pdfFiles.forEach(({ index, pdfBlob }) => {
@@ -406,7 +346,7 @@ export default function GenerateTab() {
     shard: string,
     shardIndex: number,
     total: number,
-    recoveryEntryUrl: string
+    recoveryEntryUrl: string,
   ) => {
     const pdf = new jsPDF({ format: "a4", orientation: "portrait", unit: "pt" });
     const pageWidth = pdf.internal.pageSize.getWidth();
@@ -433,7 +373,7 @@ export default function GenerateTab() {
     pdf.setFontSize(10);
     const headerNote = pdf.splitTextToSize(
       "This sheet contains one encrypted shard as a QR code. Keep it private and separate from your other shards.",
-      contentWidth
+      contentWidth,
     );
     pdf.text(headerNote, margin, 96);
 
@@ -453,7 +393,7 @@ export default function GenerateTab() {
       "2. Switch to the Recover tab.",
       "3. Upload your shard files (TXT, PNG, or PDF).",
       "4. Enter the same password used when you generated the shards.",
-      "5. Click Recover Secret."
+      "5. Click Recover Secret.",
     ];
     steps.forEach((step) => {
       const lines = pdf.splitTextToSize(step, contentWidth - 32);
@@ -483,7 +423,7 @@ export default function GenerateTab() {
     pdf.setFontSize(10);
     const qrTopHint = pdf.splitTextToSize(
       "Upload this PDF directly in Recover, or print at 100% scale for paper backup.",
-      contentWidth - 32
+      contentWidth - 32,
     );
     pdf.text(qrTopHint, margin + 16, qrCardY + 40);
 
@@ -497,7 +437,7 @@ export default function GenerateTab() {
     const qrDataUrl = await QRCode.toDataURL(shard, {
       errorCorrectionLevel: "H",
       margin: 4,
-      width: 1400
+      width: 1400,
     });
     const qrX = (pageWidth - qrSize) / 2;
     const qrY = qrFrameY + (qrFrameSize - qrSize) / 2;
@@ -505,7 +445,11 @@ export default function GenerateTab() {
 
     pdf.setFontSize(9.5);
     pdf.setTextColor(100, 116, 139);
-    pdf.text("Tip: Keep this shard and your password in separate locations.", margin + 16, qrCardY + qrCardHeight - 18);
+    pdf.text(
+      "Tip: Keep this shard and your password in separate locations.",
+      margin + 16,
+      qrCardY + qrCardHeight - 18,
+    );
 
     return pdf.output("blob");
   };
@@ -542,7 +486,7 @@ export default function GenerateTab() {
       setShards(shares);
       setSafetyChecklist({
         distributedShards: false,
-        passwordStoredSeparately: false
+        passwordStoredSeparately: false,
       });
       setErrorMessage("");
       setSuccessMessage("Shards generated. Review the safety checklist, then export.");
@@ -555,430 +499,233 @@ export default function GenerateTab() {
   };
 
   const generatePassword = () => {
-    const selectedWords = Array.from({ length: 4 }, () => {
-      const word = words[Math.floor(Math.random() * words.length)];
-      return word.charAt(0).toUpperCase() + word.slice(1);
-    });
-    const randomNum = Math.floor(Math.random() * 9000) + 1000;
-    const newPassword = `${selectedWords.join("-")}-${randomNum}`;
+    const bytes = crypto.getRandomValues(new Uint8Array(18));
+    const newPassword = btoa(String.fromCharCode(...bytes));
     setShowPassword(true);
     setPassword(newPassword);
     setErrorMessage("");
   };
 
   return (
-    <div className="flex flex-col items-center justify-center w-full">
-      <div className="bg-dark shadow-2xl rounded-xl p-8 w-full backdrop-blur-sm bg-opacity-80">
-        <div className="space-y-6">
-          <div className="bg-gray-800/50 rounded-lg p-4 border border-gray-700">
-            <button
-              onClick={() => setShowExplainer(!showExplainer)}
-              className="flex items-center justify-between w-full text-lg font-semibold text-gray-200"
-            >
-              How It Works
-              {showExplainer ? <ChevronUpIcon className="h-5 w-5" /> : <ChevronDownIcon className="h-5 w-5" />}
-            </button>
-            {showExplainer && (
-              <div className="mt-4 text-gray-300 space-y-2">
-                <p>
-                  SecureShards splits sensitive information into encrypted pieces. You need both a minimum number
-                  of shards and your password to recover. Everything runs locally in your browser.
-                </p>
+    <section className={exportingStep ? "sheet export" : "sheet"}>
+      <div className="panel">
+        {!exportingStep && (
+          <>
+            <p className="intro">Split a secret into encrypted pieces and store them separately.</p>
+            <label htmlFor="secret">Secret</label>
+            <textarea
+              id="secret"
+              spellCheck={false}
+              autoComplete="off"
+              autoCapitalize="off"
+              required
+              aria-invalid={fieldErrors.secret && !secret.trim()}
+              value={secret}
+              onChange={(event) => setSecret(event.target.value)}
+              rows={4}
+              placeholder="Recovery phrase, key, or private text"
+            />
+            <div className="row">
+              <label htmlFor="password">Password</label>
+              <button className="link" onClick={generatePassword}>
+                Generate
+              </button>
+            </div>
+            <div className="relative">
+              <input
+                type={showPassword ? "text" : "password"}
+                id="password"
+                autoComplete="new-password"
+                spellCheck={false}
+                required
+                aria-invalid={fieldErrors.password && !password.trim()}
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                placeholder="Create a strong password"
+              />
+              <button
+                className="eye"
+                aria-label={showPassword ? "Hide password" : "Show password"}
+                onClick={() => setShowPassword(!showPassword)}
+              >
+                {showPassword ? <EyeSlashIcon /> : <EyeIcon />}
+              </button>
+            </div>
+            {password && (
+              <div className="strength">
+                <div
+                  className={getPasswordStrengthColor()}
+                  style={{ width: `${(passwordStrength + 1) * 20}%` }}
+                />
+                <strong>{passwordStrengthLabels[passwordStrength]}</strong> · {passwordFeedback}
               </div>
             )}
-          </div>
-
-          <div className="flex flex-col items-center space-y-2 mb-6">
-            <div className="flex justify-center items-center space-x-3">
-              {[1, 2, 3].map((step) => (
-                <div key={step} className="flex items-center">
-                  <div
-                    className={`w-8 h-8 rounded-lg flex flex-col items-center justify-center text-sm border ${
-                      step === currentStep
-                        ? "bg-indigo-600/90 text-white border-indigo-500"
-                        : step < currentStep
-                          ? "bg-green-600/90 text-white border-green-500"
-                          : "bg-gray-800/90 text-gray-400 border-gray-700"
-                    }`}
-                  >
-                    <span className="text-xs font-bold">{step}</span>
-                  </div>
-                  {step < 3 && (
-                    <div className={`w-12 h-0.5 mx-2 ${step < currentStep ? "bg-green-500" : "bg-gray-800"}`} />
-                  )}
-                </div>
+            <p className="hint">Recovery always requires this password.</p>
+          </>
+        )}
+        {exportingStep && (
+          <>
+            <h2>
+              Export {totalShards} {totalShards === 1 ? "shard" : "shards"}
+            </h2>
+            <label htmlFor="label">
+              Shard label <small>Optional</small>
+            </label>
+            <input
+              type="text"
+              id="label"
+              value={label}
+              onChange={(event) => setLabel(event.target.value)}
+              placeholder="e.g. Personal backup"
+            />
+            <p className="hint">
+              Choose one or more formats. Your ZIP includes recovery instructions. PNG and printable PDF files
+              include QR codes.
+            </p>
+            <div className="options formats">
+              {["TXT", "PNG", "PDF"].map((format) => (
+                <button
+                  key={format}
+                  aria-pressed={exportFormats.has(format)}
+                  onClick={() => handleFormatChange(format)}
+                >
+                  {format}
+                </button>
               ))}
             </div>
-          </div>
-
-          {currentStep === 1 && (
-            <div className="space-y-3">
-              <div className="text-2xl font-bold bg-gradient-to-r from-blue-500 to-blue-600 bg-clip-text text-transparent">
-                Step 1: Secret and Password
-              </div>
-              <div className="bg-amber-500/10 border border-amber-500/30 rounded-xl p-4 text-amber-200 text-sm">
-                If this password is lost, your secret cannot be recovered even if all shards are available.
-              </div>
-            </div>
-          )}
-
-          {currentStep === 2 && (
-            <div className="space-y-3">
-              <div className="text-2xl font-bold bg-gradient-to-r from-blue-500 to-blue-600 bg-clip-text text-transparent">
-                Step 2: Configuration
-              </div>
-              <div className="bg-blue-500/10 border border-blue-500/30 rounded-xl p-4">
-                <p className="text-blue-200 font-semibold">
-                  {requiredShards} of {totalShards} shards are required to recover.
-                </p>
-                <p className="text-sm text-blue-100 mt-1">{recoverySummary}</p>
-              </div>
-            </div>
-          )}
-
-          {currentStep === 3 && (
-            <div className="space-y-3">
-              <div className="text-2xl font-bold bg-gradient-to-r from-blue-500 to-blue-600 bg-clip-text text-transparent">
-                Step 3: Export
-              </div>
-              <div className="bg-gray-800/40 backdrop-blur-sm border border-gray-700/50 rounded-xl p-4 shadow-lg">
-                <p className="text-gray-300 leading-relaxed">
-                  Export includes a recovery pack file with instructions. PDF exports also include printable instructions
-                  and the shard QR code.
-                </p>
-              </div>
-            </div>
-          )}
-
-          {currentStep === 1 && (
-            <div className="space-y-6">
-              <div>
-                <label htmlFor="secret" className="text-lg font-semibold mb-2 flex items-center">
-                  Secret
-                  <span className="ml-2 text-xs px-2 py-0.5 bg-red-500/10 text-red-500 rounded-full border border-red-500/20">
-                    Required
-                  </span>
-                  <div className="group relative ml-1">
-                    <InformationCircleIcon className="h-4 w-4 text-gray-400" />
-                    <div className="hidden group-hover:block absolute left-1/2 transform -translate-x-1/2 bottom-full mb-2 w-64 p-2 bg-gray-800 text-sm text-gray-300 rounded-lg shadow-lg">
-                      Enter the sensitive information to protect, such as a recovery phrase or private key.
-                    </div>
-                  </div>
-                </label>
-                <textarea
-                  id="secret"
-                  className={`w-full px-4 py-3 bg-gray-800 border rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all duration-200 ${
-                    fieldErrors.secret ? "border-red-500 ring-1 ring-red-500" : "border-gray-700"
-                  }`}
-                  value={secret}
-                  onChange={(event) => setSecret(event.target.value)}
-                  rows={4}
-                  placeholder="Enter your secret (e.g., wallet seed phrase, API key, private key)..."
-                />
-              </div>
-
-              <div>
-                <label htmlFor="password" className="text-lg font-semibold mb-2 flex items-center">
-                  Password
-                  <span className="ml-2 text-xs px-2 py-0.5 bg-red-500/10 text-red-500 rounded-full border border-red-500/20">
-                    Required
-                  </span>
-                </label>
-                <div className="relative">
+            {shards.length > 0 && (
+              <fieldset className="note">
+                <legend className="sr-only">Safety checklist</legend>
+                <strong>Before exporting, confirm both items</strong>
+                <label>
                   <input
-                    type={showPassword ? "text" : "password"}
-                    id="password"
-                    className={`w-full px-4 py-3 bg-gray-800 border rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all duration-200 ${
-                      fieldErrors.password ? "border-red-500 ring-1 ring-red-500" : "border-gray-700"
-                    }`}
-                    value={password}
-                    onChange={(event) => setPassword(event.target.value)}
-                    placeholder="Enter a strong password..."
+                    type="checkbox"
+                    checked={safetyChecklist.passwordStoredSeparately}
+                    onChange={() => toggleSafetyChecklistItem("passwordStoredSeparately")}
                   />
-                  <div className="absolute right-3 top-1/2 transform -translate-y-1/2 flex space-x-2">
-                    <button
-                      className="text-gray-400 hover:text-gray-200 transition-colors"
-                      onClick={() => setShowPassword(!showPassword)}
-                    >
-                      {showPassword ? <EyeSlashIcon className="h-5 w-5" /> : <EyeIcon className="h-5 w-5" />}
-                    </button>
-                    <button
-                      onClick={generatePassword}
-                      className="text-gray-400 hover:text-gray-200 transition-colors"
-                      title="Generate strong password"
-                    >
-                      <ArrowPathIcon className="h-5 w-5" />
-                    </button>
-                  </div>
-                </div>
-                <div className="mt-2">
-                  <div className="h-1 w-full bg-gray-700 rounded-full overflow-hidden">
-                    <div
-                      className={`h-full ${getPasswordStrengthColor()} transition-all duration-300`}
-                      style={{ width: `${(passwordStrength + 1) * 20}%` }}
-                    />
-                  </div>
-                  <p className="text-sm mt-1 text-gray-300">
-                    Password strength: {passwordStrengthLabels[passwordStrength]}
-                  </p>
-                  <p className="text-xs mt-1 text-gray-400">{passwordFeedback}</p>
-                </div>
-              </div>
-
-              <div>
-                <label htmlFor="label" className="text-lg font-semibold mb-2 flex items-center">
-                  Label
-                  <span className="ml-2 text-xs px-2 py-0.5 bg-gray-500/10 text-gray-400 rounded-full border border-gray-500/20">
-                    Optional
-                  </span>
+                  I stored the password separately from the shards.
                 </label>
-                <input
-                  type="text"
-                  id="label"
-                  className="w-full px-4 py-3 bg-gray-800 border border-gray-700 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all duration-200"
-                  value={label}
-                  onChange={(event) => setLabel(event.target.value)}
-                  placeholder="Enter a label for your shards..."
-                />
-              </div>
-            </div>
-          )}
-
-          {currentStep === 2 && (
-            <div className="space-y-6">
-              <div>
-                <label className="text-lg font-semibold mb-3 flex items-center">
-                  Shard Setup Presets
-                  <span className="ml-2 text-xs px-2 py-0.5 bg-red-500/10 text-red-500 rounded-full border border-red-500/20">
-                    Required
-                  </span>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={safetyChecklist.distributedShards}
+                    onChange={() => toggleSafetyChecklistItem("distributedShards")}
+                  />
+                  I plan to store shards in different places.
                 </label>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4">
-                  {presetOptions.map((preset) => (
-                    <button
-                      key={preset.key}
-                      onClick={() => handlePresetChange(preset.key)}
-                      className={`text-left p-4 rounded-lg border transition-all duration-200 ${
-                        selectedPreset === preset.key
-                          ? "bg-blue-600 border-blue-700 text-white"
-                          : "border-gray-600 text-gray-300 hover:border-gray-400"
-                      }`}
-                    >
-                      <p className="font-semibold">{preset.title}</p>
-                      <p className="text-sm opacity-90 mt-1">
-                        {preset.key === "custom" ? "Manual values" : `${preset.required}/${preset.total}`}
-                      </p>
-                      <p className="text-xs opacity-80 mt-2">{preset.description}</p>
-                    </button>
-                  ))}
-                </div>
-                <button
-                  onClick={() => setShowConfigHelper(!showConfigHelper)}
-                  className="text-sm text-blue-300 hover:text-blue-200 transition-colors"
-                >
-                  {showConfigHelper ? "Hide" : "What should I choose?"}
-                </button>
-                {showConfigHelper && (
-                  <div className="mt-3 bg-gray-800/50 border border-gray-700 rounded-lg p-4 text-sm text-gray-300 space-y-2">
-                    <p>
-                      Starter is easiest for beginners and works well for personal backup where you can keep 3 copies.
-                    </p>
-                    <p>
-                      Balanced is the best default for most users because it tolerates losing two shard files.
-                    </p>
-                    <p>
-                      Paranoid is stricter. Use it when you can safely manage more storage locations and process steps.
-                    </p>
-                  </div>
-                )}
-              </div>
-
-              <div>
-                <label htmlFor="required-shards" className="text-lg font-semibold mb-2 flex items-center">
-                  Required Shards
-                </label>
-                <div className="flex items-center justify-between mb-2 text-sm text-gray-400">
-                  <span>1</span>
-                  <span className="text-lg font-bold text-blue-500">{requiredShards}</span>
-                  <span>10</span>
-                </div>
-                <input
-                  type="range"
-                  id="required-shards"
-                  min="1"
-                  max="10"
-                  className="w-full h-2 bg-gray-700 rounded-lg appearance-none cursor-pointer accent-blue-500"
-                  value={requiredShards}
-                  onChange={(event) => handleRequiredChange(Number(event.target.value))}
-                />
-              </div>
-
-              <div>
-                <label htmlFor="total-shards" className="text-lg font-semibold mb-2 flex items-center">
-                  Total Shards
-                </label>
-                <div className="flex items-center justify-between mb-2 text-sm text-gray-400">
-                  <span>1</span>
-                  <span className="text-lg font-bold text-blue-500">{totalShards}</span>
-                  <span>10</span>
-                </div>
-                <input
-                  type="range"
-                  id="total-shards"
-                  min="1"
-                  max="10"
-                  className="w-full h-2 bg-gray-700 rounded-lg appearance-none cursor-pointer accent-blue-500"
-                  value={totalShards}
-                  onChange={(event) => handleTotalChange(Number(event.target.value))}
-                />
-              </div>
-            </div>
-          )}
-
-          {currentStep === 3 && (
-            <div className="space-y-6">
-              <div>
-                <label className="text-lg font-semibold mb-3 flex items-center">
-                  Export Formats
-                  <span className="ml-2 text-xs px-2 py-0.5 bg-red-500/10 text-red-500 rounded-full border border-red-500/20">
-                    Required
-                  </span>
-                </label>
-                <div className="flex flex-wrap gap-4">
-                  <button
-                    onClick={() => handleFormatChange("TXT")}
-                    className={`flex items-center px-4 py-2 rounded-lg border transition-all duration-200 ${
-                      exportFormats.has("TXT")
-                        ? "bg-blue-600 border-blue-700 text-white"
-                        : "border-gray-600 text-gray-400 hover:border-gray-400"
-                    }`}
-                  >
-                    <DocumentDuplicateIcon className="h-5 w-5 mr-2" />
-                    TXT
-                  </button>
-                  <button
-                    onClick={() => handleFormatChange("PNG")}
-                    className={`flex items-center px-4 py-2 rounded-lg border transition-all duration-200 ${
-                      exportFormats.has("PNG")
-                        ? "bg-blue-600 border-blue-700 text-white"
-                        : "border-gray-600 text-gray-400 hover:border-gray-400"
-                    }`}
-                  >
-                    <QrCodeIcon className="h-5 w-5 mr-2" />
-                    PNG
-                  </button>
-                  <button
-                    onClick={() => handleFormatChange("PDF")}
-                    className={`flex items-center px-4 py-2 rounded-lg border transition-all duration-200 ${
-                      exportFormats.has("PDF")
-                        ? "bg-blue-600 border-blue-700 text-white"
-                        : "border-gray-600 text-gray-400 hover:border-gray-400"
-                    }`}
-                  >
-                    <DocumentTextIcon className="h-5 w-5 mr-2" />
-                    PDF
-                  </button>
-                </div>
-              </div>
-
-              {shards.length > 0 && (
-                <div className="bg-amber-500/10 border border-amber-500/30 rounded-xl p-4 space-y-3">
-                  <p className="text-amber-100 font-semibold">Before exporting, confirm:</p>
-                  <label className="group flex items-start gap-3 text-sm text-amber-100 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={safetyChecklist.passwordStoredSeparately}
-                      onChange={() => toggleSafetyChecklistItem("passwordStoredSeparately")}
-                      className="sr-only peer"
-                    />
-                    <span className="mt-0.5 h-5 w-5 rounded-md border border-amber-300/60 bg-amber-950/40 text-transparent flex items-center justify-center peer-checked:bg-amber-400 peer-checked:border-amber-400 peer-checked:text-gray-900 transition-colors">
-                      ✓
-                    </span>
-                    I stored the password separately from shard files.
-                  </label>
-                  <label className="group flex items-start gap-3 text-sm text-amber-100 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={safetyChecklist.distributedShards}
-                      onChange={() => toggleSafetyChecklistItem("distributedShards")}
-                      className="sr-only peer"
-                    />
-                    <span className="mt-0.5 h-5 w-5 rounded-md border border-amber-300/60 bg-amber-950/40 text-transparent flex items-center justify-center peer-checked:bg-amber-400 peer-checked:border-amber-400 peer-checked:text-gray-900 transition-colors">
-                      ✓
-                    </span>
-                    I plan to store shards in different places.
-                  </label>
-                  <p className="text-xs text-amber-200">
-                    {allSafetyChecksDone
-                      ? "Safety checks complete. Export is enabled."
-                      : "Complete all checks to unlock export."}
-                  </p>
-                </div>
-              )}
-
-              <div className="flex flex-col sm:flex-row gap-4 pt-2">
-                <button
-                  onClick={handleGenerateShards}
-                  className="flex-1 bg-blue-600 hover:bg-blue-700 text-white font-semibold py-3 px-6 rounded-lg transition-colors duration-200"
-                >
-                  Generate Shards
-                </button>
-
-                {shards.length > 0 && (
-                  <button
-                    onClick={exportShards}
-                    disabled={!allSafetyChecksDone || isExporting}
-                    className={`flex-1 font-semibold py-3 px-6 rounded-lg transition-colors duration-200 ${
-                      allSafetyChecksDone && !isExporting
-                        ? "bg-green-600 hover:bg-green-700 text-white"
-                        : "bg-gray-700 text-gray-400 cursor-not-allowed"
-                    }`}
-                  >
-                    {isExporting ? "Exporting..." : "Export Shards"}
-                  </button>
-                )}
-              </div>
-            </div>
-          )}
-
-          {errorMessage && (
-            <div className="mt-4 w-full">
-              <div className="bg-red-500/10 border border-red-500/50 backdrop-blur-sm p-4 rounded-lg shadow-lg">
-                <p className="text-red-400 text-center font-medium">{errorMessage}</p>
-              </div>
-            </div>
-          )}
-
-          {successMessage && (
-            <div className="mt-4 w-full">
-              <div className="bg-green-500/10 border border-green-500/50 backdrop-blur-sm p-4 rounded-lg shadow-lg">
-                <p className="text-green-400 text-center font-medium">{successMessage}</p>
-              </div>
-            </div>
-          )}
-
-          <div className="flex justify-between mt-8">
-            <button
-              onClick={prevStep}
-              className={`px-6 py-2 rounded-lg transition-colors duration-200 ${
-                currentStep === 1
-                  ? "bg-gray-700 text-gray-400 cursor-not-allowed"
-                  : "bg-blue-600 hover:bg-blue-700 text-white"
-              }`}
-              disabled={currentStep === 1}
-            >
-              Previous
-            </button>
-            {currentStep < 3 && (
-              <button
-                onClick={nextStep}
-                className="px-6 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white transition-colors duration-200"
-              >
-                Next
-              </button>
+              </fieldset>
             )}
-          </div>
+            <button
+              className={shards.length ? "link" : "primary"}
+              onClick={handleGenerateShards}
+              disabled={isExporting}
+            >
+              {shards.length ? "Regenerate shards" : "Generate shards"}
+            </button>
+          </>
+        )}
+        {errorMessage && <p role="alert">{errorMessage}</p>}
+        {successMessage && <p role="status">{successMessage}</p>}
+        <div className="actions">
+          {exportingStep && (
+            <button className="back" onClick={prevStep} disabled={isExporting}>
+              Back
+            </button>
+          )}
+          {!exportingStep && (
+            <button className="primary" onClick={nextStep}>
+              Continue to export
+            </button>
+          )}
+          {exportingStep && shards.length > 0 && (
+            <button className="primary" onClick={exportShards} disabled={!allSafetyChecksDone || isExporting}>
+              {isExporting ? "Exporting…" : "Export shards"}
+            </button>
+          )}
         </div>
+      </div>
+      <aside>
+        <div className="setup">
+          <h2>Recovery setup</h2>
+          {!exportingStep && (
+            <select
+              aria-label="Shard preset"
+              value={selectedPreset}
+              onChange={(event) => handlePresetChange(event.target.value as PresetKey)}
+            >
+              {presetOptions.map((preset) => (
+                <option key={preset.key} value={preset.key}>
+                  {preset.title}
+                  {preset.key !== "custom" && ` · ${preset.required} of ${preset.total}`}
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
+        <ShardPrint key={`${totalShards}-${requiredShards}`} total={totalShards} required={requiredShards} />
+        <div className="counts">
+          <Count
+            label="Total shards"
+            value={totalShards}
+            onChange={handleTotalChange}
+            locked={exportingStep}
+          />
+          <Count
+            label="Needed to recover"
+            value={requiredShards}
+            onChange={handleRequiredChange}
+            locked={exportingStep}
+          />
+        </div>
+        <p className="summary" aria-live="polite">
+          <strong>
+            {totalShards === 1
+              ? "One shard"
+              : requiredShards === totalShards
+                ? `All ${totalShards} shards`
+                : `Any ${requiredShards} of ${totalShards} shards`}
+          </strong>{" "}
+          plus your password. {recoverySummary}
+        </p>
+      </aside>
+    </section>
+  );
+}
+
+function Count({
+  label,
+  value,
+  onChange,
+  locked,
+}: {
+  label: string;
+  value: number;
+  onChange: (value: number) => void;
+  locked: boolean;
+}) {
+  return (
+    <div className="count">
+      <span>{label}</span>
+      <div>
+        {!locked && (
+          <button
+            aria-label={`Decrease ${label.toLowerCase()}`}
+            disabled={value === 1}
+            onClick={() => onChange(value - 1)}
+          >
+            −
+          </button>
+        )}
+        <output>{value}</output>
+        {!locked && (
+          <button
+            aria-label={`Increase ${label.toLowerCase()}`}
+            disabled={value === 10}
+            onClick={() => onChange(value + 1)}
+          >
+            +
+          </button>
+        )}
       </div>
     </div>
   );

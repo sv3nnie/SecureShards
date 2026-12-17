@@ -44,8 +44,14 @@ const interpolate = (shares, x) => {
 // Generate a random polynomial
 const generatePolynomial = (degree, intercept) => {
     const coefficients = [intercept];
-    for (let i = 1; i <= degree; i++) {
-        coefficients.push(Math.floor(Math.random() * prime));
+    // Reject values outside the field so every coefficient is equally likely.
+    const bytes = new Uint8Array(degree);
+    while (coefficients.length <= degree) {
+        crypto.getRandomValues(bytes);
+        for (const byte of bytes) {
+            if (byte < prime) coefficients.push(byte);
+            if (coefficients.length > degree) break;
+        }
     }
     return coefficients;
 };
