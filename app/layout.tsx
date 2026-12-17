@@ -5,6 +5,7 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "SecureShards | Securely split and recover secrets",
   applicationName: "SecureShards",
+  icons: { icon: "/icon.svg" },
   description:
     "Securely split and recover secrets using Shamir's Secret Sharing algorithm and end-to-end encryption.",
 };
