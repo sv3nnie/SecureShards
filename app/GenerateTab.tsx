@@ -1,10 +1,10 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { splitString } from "./helpers/secureshards";
+import { ShardError, shardInfo, shardText, splitString } from "./helpers/secureshards";
 import { EyeIcon, EyeSlashIcon } from "@heroicons/react/24/outline";
 import ShardPrint from "./ShardPrint";
 import JSZip from "jszip";
-import QRCode from "qrcode";
-import { createShardPdfBlob, getSetId } from "./helpers/shardPdf";
+import { createShardPng } from "./helpers/shardCard";
+import { createShardPdfBlob } from "./helpers/shardPdf";
 
 type PresetKey = "starter" | "balanced" | "paranoid" | "custom";
 
@@ -70,6 +70,7 @@ export default function GenerateTab() {
   const [passwordStrength, setPasswordStrength] = useState(0);
   const [passwordFeedback, setPasswordFeedback] = useState("Use a long, unique passphrase.");
   const [exportingStep, setExportingStep] = useState(false);
+  const [generating, setGenerating] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
   const [fieldErrors, setFieldErrors] = useState({
     password: false,
@@ -183,7 +184,7 @@ export default function GenerateTab() {
       secret: !secret,
     });
 
-    // Each character must fit in the legacy shard format’s field.
+    // Each character must fit in the shard format’s field.
     if (Array.from(secret).some((character) => character.charCodeAt(0) >= 211)) {
       setErrorMessage(
         "This shard format cannot preserve some characters in your secret. Use plain ASCII text.",
@@ -219,6 +220,7 @@ export default function GenerateTab() {
       "SecureShards Recovery Pack",
       "",
       `Label: ${fileLabel}`,
+      `Set ID: ${shardInfo(shards[0]).setId}`,
       `Threshold: ${requiredShards} of ${totalShards}`,
       `Formats in this ZIP: ${selectedFormats.join(", ")}`,
       `Created at (UTC): ${createdAt}`,
@@ -282,53 +284,13 @@ export default function GenerateTab() {
         createRecoveryPackReadme(fileLabel, selectedFormats, timestamp, recoveryEntryUrl),
       );
 
-      for (const format of exportFormats) {
-        const formatFolder = zip.folder(format);
-
-        if (format === "TXT") {
-          shards.forEach((shard, index) => {
-            formatFolder!.file(`${fileLabel}-${index + 1}-${timestamp}.txt`, shard);
-          });
-        }
-
-        if (format === "PNG") {
-          const qrCodes = await Promise.all(
-            shards.map((shard, index) =>
-              QRCode.toDataURL(shard).then((url: string) => ({
-                index,
-                url,
-              })),
-            ),
-          );
-
-          qrCodes.forEach(({ url, index }) => {
-            const imgBlob = dataURLtoBlob(url);
-            formatFolder!.file(`${fileLabel}-${index + 1}-${timestamp}.png`, imgBlob);
-          });
-        }
-
-        if (format === "PDF") {
-          const setId = await getSetId(shards[0]);
-          const pdfFiles = await Promise.all(
-            shards.map((shard, index) =>
-              createShardPdfBlob({
-                shard,
-                index: index + 1,
-                total: shards.length,
-                required: requiredShards,
-                setId,
-                recoveryUrl: recoveryEntryUrl,
-              }).then((pdfBlob) => ({
-                index,
-                pdfBlob,
-              })),
-            ),
-          );
-
-          pdfFiles.forEach(({ index, pdfBlob }) => {
-            formatFolder!.file(`${fileLabel}-${index + 1}-${timestamp}.pdf`, pdfBlob);
-          });
-        }
+      // Render one card at a time to keep memory bounded on phones.
+      for (const [i, shard] of shards.entries()) {
+        const name = `${fileLabel}-${i + 1}-${timestamp}`;
+        if (exportFormats.has("TXT")) zip.file(`TXT/${name}.txt`, shardText(shard));
+        if (exportFormats.has("PNG")) zip.file(`PNG/${name}.png`, await createShardPng(shard));
+        if (exportFormats.has("PDF"))
+          zip.file(`PDF/${name}.pdf`, await createShardPdfBlob(shard, recoveryEntryUrl));
       }
 
       const blob = await zip.generateAsync({ type: "blob" });
@@ -344,22 +306,15 @@ export default function GenerateTab() {
       setSuccessMessage("Shards exported. Keep password and shards in separate locations.");
     } catch (error) {
       console.error(error);
-      setErrorMessage("Export failed. Try again or choose fewer formats at once.");
+      setSuccessMessage("");
+      setErrorMessage(
+        error instanceof ShardError
+          ? error.message
+          : "Export failed. Try again or choose fewer formats at once.",
+      );
     } finally {
       setIsExporting(false);
     }
-  };
-
-  const dataURLtoBlob = (dataURL: string) => {
-    const arr = dataURL.split(",");
-    const mime = arr[0].match(/:(.*?);/)?.[1] || "image/png";
-    const bstr = atob(arr[1]);
-    let n = bstr.length;
-    const u8arr = new Uint8Array(n);
-    while (n--) {
-      u8arr[n] = bstr.charCodeAt(n);
-    }
-    return new Blob([u8arr], { type: mime });
   };
 
   const handleGenerateShards = async () => {
@@ -378,6 +333,7 @@ export default function GenerateTab() {
     }
 
     try {
+      setGenerating(true);
       const shares = await splitString(secret, totalShards, requiredShards, password);
       setShards(shares);
       setSafetyChecklist({
@@ -391,11 +347,13 @@ export default function GenerateTab() {
       setErrorMessage("Shard generation failed. Try a shorter secret or regenerate once.");
       setSuccessMessage("");
       setShards([]);
+    } finally {
+      setGenerating(false);
     }
   };
 
   const generatePassword = () => {
-    const bytes = crypto.getRandomValues(new Uint8Array(18));
+    const bytes = crypto.getRandomValues(new Uint8Array(32));
     const newPassword = btoa(String.fromCharCode(...bytes));
     setShowPassword(true);
     setPassword(newPassword);
@@ -475,14 +433,15 @@ export default function GenerateTab() {
               placeholder="e.g. Personal backup"
             />
             <p className="hint">
-              Choose one or more formats. Your ZIP includes recovery instructions. PNG and printable PDF files
-              include QR codes.
+              Choose plain text, a PNG card or a printable PDF. Each format contains the same shard. Your ZIP
+              includes recovery instructions.
             </p>
             <div className="options formats">
               {["TXT", "PNG", "PDF"].map((format) => (
                 <button
                   key={format}
                   aria-pressed={exportFormats.has(format)}
+                  disabled={isExporting || generating}
                   onClick={() => handleFormatChange(format)}
                 >
                   {format}
@@ -514,9 +473,9 @@ export default function GenerateTab() {
             <button
               className={shards.length ? "link" : "primary"}
               onClick={handleGenerateShards}
-              disabled={isExporting}
+              disabled={isExporting || generating}
             >
-              {shards.length ? "Regenerate shards" : "Generate shards"}
+              {generating ? "Generating…" : shards.length ? "Regenerate shards" : "Generate shards"}
             </button>
           </>
         )}
@@ -524,7 +483,7 @@ export default function GenerateTab() {
         {successMessage && <p role="status">{successMessage}</p>}
         <div className="actions">
           {exportingStep && (
-            <button className="back" onClick={prevStep} disabled={isExporting}>
+            <button className="back" onClick={prevStep} disabled={isExporting || generating}>
               Back
             </button>
           )}
@@ -534,7 +493,11 @@ export default function GenerateTab() {
             </button>
           )}
           {exportingStep && shards.length > 0 && (
-            <button className="primary" onClick={exportShards} disabled={!allSafetyChecksDone || isExporting}>
+            <button
+              className="primary"
+              onClick={exportShards}
+              disabled={!allSafetyChecksDone || isExporting || generating}
+            >
               {isExporting ? "Exporting…" : "Export shards"}
             </button>
           )}

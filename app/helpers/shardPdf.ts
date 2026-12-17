@@ -1,26 +1,11 @@
 import { jsPDF } from "jspdf";
 import QRCode from "qrcode";
 
-// Identify matching sheets across repeat exports without printing the user's label.
-export async function getSetId(firstEncryptedShard: string) {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(firstEncryptedShard));
-  return Array.from(new Uint8Array(digest, 0, 6), (byte) => byte.toString(16).padStart(2, "0"))
-    .join("")
-    .toUpperCase()
-    .match(/.{4}/g)!
-    .join("-");
-}
+import { qrOptions } from "./shardCard";
+import { shardInfo } from "./secureshards.js";
 
-type Sheet = {
-  shard: string;
-  index: number;
-  total: number;
-  required: number;
-  setId: string;
-  recoveryUrl: string;
-};
-
-export async function createShardPdfBlob({ shard, index, total, required, setId, recoveryUrl }: Sheet) {
+export async function createShardPdfBlob(shard: string, recoveryUrl: string) {
+  const { index, total, required, setId } = shardInfo(shard);
   const pdf = new jsPDF({ format: "a4", unit: "pt", compress: true });
   const width = pdf.internal.pageSize.getWidth();
   const left = 42;
@@ -94,7 +79,7 @@ export async function createShardPdfBlob({ shard, index, total, required, setId,
 
   const size = 252;
   const y = 306;
-  const qr = await QRCode.toDataURL(shard, { errorCorrectionLevel: "H", margin: 4, width: 1400 });
+  const qr = await QRCode.toDataURL(shard, qrOptions(shard));
   pdf.addImage(qr, "PNG", middle - size / 2, y, size, size);
   pdf.setDrawColor("#739888").setLineWidth(1);
   for (const xDir of [-1, 1])

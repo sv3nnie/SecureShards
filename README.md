@@ -65,6 +65,18 @@ Open [http://localhost:3000](http://localhost:3000) with your browser to see the
    - Enter the original password
    - Recover your secret and review diagnostics
 
+## Shard format and compatibility
+
+New exports use the same v2 payload in TXT, PNG and PDF. The TXT file adds a readable header. Both QR formats use the highest error correction level that fits. For larger secrets, use TXT alone.
+
+`SS2:<salt>:<index>:<required>:<total>:<iv>:<ciphertext-and-tag>`
+
+- Binary fields use standard Base64. The random 16-byte salt identifies the set. The printed ID shows its first six bytes in hexadecimal. Recovery compares the full value.
+- PBKDF2-HMAC-SHA-256 derives the AES-256 key from the exact UTF-8 password and salt in 600,000 iterations. Each shard uses AES-GCM with an independent 12-byte IV and 128-bit tag. The header through the total count is authenticated as additional data.
+- The plaintext contains one byte per share value in the existing field modulo 211. Only characters with code points 0–210 are supported.
+- Generate uses 32 random bytes. A weak password still permits offline guessing from one shard. The app uses symmetric encryption without public-key exchange. See [NIST’s quantum guidance for AES](https://csrc.nist.gov/projects/post-quantum-cryptography/faqs).
+- Legacy files can be read but have no authenticated set or threshold. Never mix them with v2. To upgrade, recover the secret and generate a fresh backup. Test the new set before retiring the original. Older app versions cannot read v2.
+
 ## 🔗 Links
 
 - [Website](https://secureshards.sv3n.me)

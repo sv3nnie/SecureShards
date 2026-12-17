@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { reconstructString } from "./helpers/secureshards";
+import { isLegacyShard, reconstructString, ShardError, shardPayload } from "./helpers/secureshards";
 import { EyeIcon, EyeSlashIcon } from "@heroicons/react/24/outline";
 import ShardPrint from "./ShardPrint";
 import jsQR from "jsqr";
@@ -34,6 +34,7 @@ const initialDiagnostics: RecoveryDiagnostics = {
 };
 
 export default function RecoverTab() {
+  const [recovering, setRecovering] = useState(false);
   const [password, setPassword] = useState("");
   const [errorMessage, setErrorMessage] = useState("");
   const [successMessage, setSuccessMessage] = useState("");
@@ -48,6 +49,7 @@ export default function RecoverTab() {
   });
 
   const handleFileUpload = (files: FileList) => {
+    if (recovering) return;
     setUploadedFiles(files.length ? files : null);
     setRecoveredSecret("");
     setDiagnostics(null);
@@ -57,7 +59,14 @@ export default function RecoverTab() {
 
   const loadPdfJsModule = async () => {
     if (!pdfJsModulePromise) {
-      pdfJsModulePromise = import("pdfjs-dist/webpack.mjs") as Promise<PdfJsModule>;
+      // The unminified bundle's internal webpack globals collide with Next dev builds.
+      pdfJsModulePromise = import("pdfjs-dist/build/pdf.min.mjs").then((pdfjs) => {
+        pdfjs.GlobalWorkerOptions.workerPort = new Worker(
+          new URL("pdfjs-dist/build/pdf.worker.min.mjs", import.meta.url),
+          { type: "module" },
+        );
+        return pdfjs;
+      });
     }
     return pdfJsModulePromise;
   };
@@ -65,6 +74,8 @@ export default function RecoverTab() {
   const handleRecovery = async () => {
     setDiagnostics(null);
     setRecoveredSecret("");
+    setSuccessMessage("");
+    setErrorMessage("");
 
     setFieldErrors({
       files: !uploadedFiles,
@@ -110,6 +121,7 @@ export default function RecoverTab() {
     };
 
     try {
+      setRecovering(true);
       for (let i = 0; i < uploadedFiles.length; i++) {
         const file = uploadedFiles[i];
         const fileName = file.name.toLowerCase();
@@ -117,7 +129,7 @@ export default function RecoverTab() {
         if (fileName.endsWith(".txt")) {
           nextDiagnostics.supportedFiles += 1;
           nextDiagnostics.txtFiles += 1;
-          addShard(await file.text(), false);
+          if (fileName !== "recovery-pack-readme.txt") addShard(shardPayload(await file.text()), false);
           continue;
         }
 
@@ -152,13 +164,20 @@ export default function RecoverTab() {
       const reconstructed = await reconstructString(Array.from(shardSet), password);
       setRecoveredSecret(reconstructed);
       setErrorMessage("");
-      setSuccessMessage(`Combined ${shardSet.size} unique shard(s). Verify the result before using it.`);
+      setSuccessMessage(
+        Array.from(shardSet).some(isLegacyShard)
+          ? "Legacy backup. The set and threshold cannot be verified. Check the recovered text carefully."
+          : "Secret recovered. The set and recovery threshold were verified.",
+      );
     } catch (error) {
-      console.error(error);
       setErrorMessage(
-        "Recovery failed. Check that your password is correct and that you uploaded enough unique shards.",
+        error instanceof ShardError
+          ? error.message
+          : "Recovery failed. Check your password and make sure the files are intact.",
       );
       setSuccessMessage("");
+    } finally {
+      setRecovering(false);
     }
   };
 
@@ -283,6 +302,7 @@ export default function RecoverTab() {
           <input
             type={showPassword ? "text" : "password"}
             id="password-recover"
+            disabled={recovering}
             autoComplete="off"
             spellCheck={false}
             aria-invalid={fieldErrors.password && !password.trim()}
@@ -322,6 +342,7 @@ export default function RecoverTab() {
           <input
             type="file"
             id="file-upload"
+            disabled={recovering}
             className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
             onChange={(event) => handleFileUpload(event.target.files!)}
             multiple
@@ -331,10 +352,10 @@ export default function RecoverTab() {
           <p className="hint">TXT, PNG or PDF</p>
         </div>
         <p className="hint">
-          Use enough distinct shards from the same set. Too few can produce incorrect text.
+          Use different shard numbers from one set. Older backups cannot verify the threshold.
         </p>
-        <button className="primary" onClick={handleRecovery}>
-          Recover secret
+        <button className="primary" disabled={recovering} onClick={handleRecovery}>
+          {recovering ? "Recovering…" : "Recover secret"}
         </button>
         {errorMessage && <p role="alert">{errorMessage}</p>}
         {successMessage && <p role="status">{successMessage}</p>}

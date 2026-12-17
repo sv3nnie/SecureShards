@@ -8,12 +8,22 @@ const faqData = [
   {
     question: "How does SecureShards work?",
     answer:
-      "SecureShards works by splitting a secret into multiple parts called shards using the Shamir's Secret Sharing algorithm. The user provides a secret, a password, the threshold number of shards required to reconstruct the secret, and the total number of shards to generate. The secret is encrypted using the password and split into shards, which can be downloaded as text, image, or PDF files. To recover the original secret, the user must provide the correct password and a sufficient number of shards to reconstruct the secret.",
+      "Your browser splits the secret using Shamir’s Secret Sharing, then encrypts each shard with your password. Choose how many distinct shards you’ll need. Copies of the same shard in different formats count once.",
   },
   {
-    question: "How secure is SecureShards?",
+    question: "Can I recover older backups?",
     answer:
-      "SecureShards is designed to be secure and private, with all encryption and decryption operations performed client-side in the user's browser. The secret is never sent to the server, ensuring that sensitive information remains confidential and protected. SecureShards uses end-to-end encryption to secure the secret and shards.",
+      "Yes. Legacy TXT files and QR codes still work. They lack authenticated set and threshold information, so check the original recovery instructions and verify the result. To upgrade, recover the secret and create a fresh set. Keep the originals until you test the new backup.",
+  },
+  {
+    question: "How are new shards protected?",
+    answer:
+      "SecureShards uses AES-256-GCM in your browser. Version 2 uses a random salt and 600,000 rounds of PBKDF2-HMAC-SHA-256 to derive the key and authenticates the set ID, shard number and threshold. Anyone with one file can try password guesses offline. Use Generate for a random 256-bit password and store it separately.",
+  },
+  {
+    question: "What about quantum computers?",
+    answer:
+      "SecureShards uses symmetric encryption. There is no public-key exchange to migrate to a post-quantum algorithm. AES-256 is expected to remain strong against known quantum attacks, but a short or predictable password can still be guessed.",
   },
   {
     question: "Why would I use SecureShards?",
