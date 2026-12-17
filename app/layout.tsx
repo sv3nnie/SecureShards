@@ -5,7 +5,12 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "SecureShards | Securely split and recover secrets",
   applicationName: "SecureShards",
-  icons: { icon: "/icon.svg" },
+  icons: {
+    icon: [
+      { url: "/favicon.ico?v=2", type: "image/x-icon" },
+      { url: "/icon.svg?v=2", type: "image/svg+xml", sizes: "any" },
+    ],
+  },
   description:
     "Securely split and recover secrets using Shamir's Secret Sharing algorithm and end-to-end encryption.",
 };
