@@ -4,7 +4,7 @@ import { EyeIcon, EyeSlashIcon } from "@heroicons/react/24/outline";
 import ShardPrint from "./ShardPrint";
 import JSZip from "jszip";
 import QRCode from "qrcode";
-import { jsPDF } from "jspdf";
+import { createShardPdfBlob, getSetId } from "./helpers/shardPdf";
 
 type PresetKey = "starter" | "balanced" | "paranoid" | "custom";
 
@@ -40,8 +40,8 @@ const presetOptions: {
   },
 ];
 
-const fallbackRecoveryUrl = "https://secureshards.sv3n.me";
 const sourceCodeUrl = "https://github.com/sv3nnie/SecureShards";
+const fallbackRecoveryUrl = "https://secureshards.sv3n.me";
 const passwordStrengthLabels = ["Very Weak", "Weak", "Fair", "Strong", "Very Strong"];
 type ZxcvbnFn = typeof import("zxcvbn");
 type ZxcvbnModule = { default: ZxcvbnFn };
@@ -308,9 +308,17 @@ export default function GenerateTab() {
         }
 
         if (format === "PDF") {
+          const setId = await getSetId(shards[0]);
           const pdfFiles = await Promise.all(
             shards.map((shard, index) =>
-              createShardPdfBlob(shard, index + 1, shards.length, recoveryEntryUrl).then((pdfBlob) => ({
+              createShardPdfBlob({
+                shard,
+                index: index + 1,
+                total: shards.length,
+                required: requiredShards,
+                setId,
+                recoveryUrl: recoveryEntryUrl,
+              }).then((pdfBlob) => ({
                 index,
                 pdfBlob,
               })),
@@ -340,118 +348,6 @@ export default function GenerateTab() {
     } finally {
       setIsExporting(false);
     }
-  };
-
-  const createShardPdfBlob = async (
-    shard: string,
-    shardIndex: number,
-    total: number,
-    recoveryEntryUrl: string,
-  ) => {
-    const pdf = new jsPDF({ format: "a4", orientation: "portrait", unit: "pt" });
-    const pageWidth = pdf.internal.pageSize.getWidth();
-    const pageHeight = pdf.internal.pageSize.getHeight();
-    const margin = 36;
-    const contentWidth = pageWidth - margin * 2;
-    const topBandHeight = 128;
-
-    pdf.setFillColor(15, 23, 42);
-    pdf.rect(0, 0, pageWidth, pageHeight, "F");
-    pdf.setFillColor(29, 78, 216);
-    pdf.rect(0, 0, pageWidth, topBandHeight, "F");
-    pdf.setFillColor(59, 130, 246);
-    pdf.rect(0, topBandHeight - 8, pageWidth, 8, "F");
-
-    pdf.setTextColor(255, 255, 255);
-    pdf.setFont("helvetica", "bold");
-    pdf.setFontSize(21);
-    pdf.text("SecureShards Recovery Sheet", margin, 52);
-    pdf.setFontSize(13);
-    pdf.text(`Shard ${shardIndex} of ${total}`, margin, 76);
-
-    pdf.setFont("helvetica", "normal");
-    pdf.setFontSize(10);
-    const headerNote = pdf.splitTextToSize(
-      "This sheet contains one encrypted shard as a QR code. Keep it private and separate from your other shards.",
-      contentWidth,
-    );
-    pdf.text(headerNote, margin, 96);
-
-    const instructionsY = topBandHeight + 24;
-    const instructionsHeight = 244;
-    pdf.setFillColor(241, 245, 249);
-    pdf.roundedRect(margin, instructionsY, contentWidth, instructionsHeight, 12, 12, "F");
-    pdf.setTextColor(15, 23, 42);
-    pdf.setFont("helvetica", "bold");
-    pdf.setFontSize(13);
-    pdf.text("Recovery Instructions", margin + 16, instructionsY + 24);
-    pdf.setFont("helvetica", "normal");
-    pdf.setFontSize(10.5);
-    let stepY = instructionsY + 44;
-    const steps = [
-      `1. Open ${recoveryEntryUrl}`,
-      "2. Switch to the Recover tab.",
-      "3. Upload your shard files (TXT, PNG, or PDF).",
-      "4. Enter the same password used when you generated the shards.",
-      "5. Click Recover Secret.",
-    ];
-    steps.forEach((step) => {
-      const lines = pdf.splitTextToSize(step, contentWidth - 32);
-      pdf.text(lines, margin + 16, stepY);
-      stepY += lines.length * 13 + 4;
-    });
-
-    const linksY = instructionsY + instructionsHeight - 54;
-    pdf.setFont("helvetica", "bold");
-    pdf.setTextColor(30, 41, 59);
-    pdf.text("Project links", margin + 16, linksY);
-    pdf.setFont("helvetica", "normal");
-    pdf.setTextColor(37, 99, 235);
-    pdf.textWithLink(recoveryEntryUrl, margin + 16, linksY + 16, { url: recoveryEntryUrl });
-    pdf.textWithLink(sourceCodeUrl, margin + 16, linksY + 32, { url: sourceCodeUrl });
-
-    const qrCardY = instructionsY + instructionsHeight + 18;
-    const qrCardHeight = pageHeight - qrCardY - 34;
-    pdf.setFillColor(255, 255, 255);
-    pdf.roundedRect(margin, qrCardY, contentWidth, qrCardHeight, 14, 14, "F");
-    pdf.setFont("helvetica", "bold");
-    pdf.setFontSize(12);
-    pdf.setTextColor(15, 23, 42);
-    pdf.text("Encrypted Shard QR", margin + 16, qrCardY + 24);
-    pdf.setFont("helvetica", "normal");
-    pdf.setTextColor(71, 85, 105);
-    pdf.setFontSize(10);
-    const qrTopHint = pdf.splitTextToSize(
-      "Upload this PDF directly in Recover, or print at 100% scale for paper backup.",
-      contentWidth - 32,
-    );
-    pdf.text(qrTopHint, margin + 16, qrCardY + 40);
-
-    const qrFrameSize = 268;
-    const qrSize = 248;
-    const qrFrameX = (pageWidth - qrFrameSize) / 2;
-    const qrFrameY = qrCardY + 66;
-    pdf.setDrawColor(203, 213, 225);
-    pdf.setLineWidth(1);
-    pdf.roundedRect(qrFrameX, qrFrameY, qrFrameSize, qrFrameSize, 10, 10, "S");
-    const qrDataUrl = await QRCode.toDataURL(shard, {
-      errorCorrectionLevel: "H",
-      margin: 4,
-      width: 1400,
-    });
-    const qrX = (pageWidth - qrSize) / 2;
-    const qrY = qrFrameY + (qrFrameSize - qrSize) / 2;
-    pdf.addImage(qrDataUrl, "PNG", qrX, qrY, qrSize, qrSize);
-
-    pdf.setFontSize(9.5);
-    pdf.setTextColor(100, 116, 139);
-    pdf.text(
-      "Tip: Keep this shard and your password in separate locations.",
-      margin + 16,
-      qrCardY + qrCardHeight - 18,
-    );
-
-    return pdf.output("blob");
   };
 
   const dataURLtoBlob = (dataURL: string) => {
